@@ -1,0 +1,53 @@
+# DesireX3 / Krea2 / PiD on RunPod
+
+## 1. Template configuration
+
+| RunPod field | Setting |
+| --- | --- |
+| Template type | GPU Pod, Linux x86-64 |
+| Container image | `ghcr.io/<your-lowercase-github-owner>/runpod-comfyui-desirex3-pid:latest` after the included build publishes it |
+| Container start command | Leave blank to use the image entrypoint |
+| Container disk | 100 GB starting allocation |
+| Volume disk | 0 GB |
+| Network Volume | None |
+| HTTP ports | 8188 ComfyUI, 8888 JupyterLab |
+| TCP ports | Leave blank. This image runs ComfyUI and JupyterLab. Use JupyterLab Terminal for shell access. |
+| Environment variables | `JUPYTER_TOKEN` is required. Set `CIVITAI_TOKEN` as a RunPod secret for authenticated downloads. |
+| GPU | Use a host with CUDA 13.0 driver support. Start with a 48 GB Ampere/Ada GPU such as RTX A6000 or L40S. A 24 GB RTX 4090 is a trial tier. VRAM for the original 2048 × 3584 graph has yet to be measured. |
+
+The image uses NVIDIA CUDA 13.0, PyTorch 2.9.1 and an isolated JupyterLab 4.6.5 environment. The container disk is temporary. Download your work and outputs before stopping or terminating the Pod. JupyterLab is token-protected. Restrict access to the ComfyUI connection URL, which serves a UI without its own login. [RunPod storage documentation](https://docs.runpod.io/pods/storage/types)
+
+## 2. Startup
+
+The complete [start.sh](start.sh) invokes [setup_models.py](scripts/setup_models.py). The image entrypoint starts JupyterLab and runs model setup automatically. It verifies cached files, resumes partial transfers when the same container disk is available, and installs finished files atomically. It prints the ready message after checking that JupyterLab responds and ComfyUI registers the required nodes.
+
+Defaults are four concurrent transfers and a one-hour per-transfer timeout. Use `MODEL_DOWNLOAD_WORKERS` (1–6) and `MODEL_TRANSFER_TIMEOUT` (seconds) to tune throughput or retry on a slower connection. First boot duration depends on image pull time, model transfer speeds, and provider access.
+
+## 3. Model manifest
+
+[assets.json](manifest/assets.json) lists all nine downloads with their URLs and paths relative to `/opt/ComfyUI/models`.
+
+- `diffusion_models/` contains DesireX3 INT8 ConvRot and the exact PiD v1.5 Qwen-Image 4-step BF16 decoder.
+- `text_encoders/` contains the exact Huihui Qwen3-VL FP8-scaled and Gemma 2 ELM FP8-scaled encoders.
+- `vae/` contains the exact Qwen Image VAE. PiD uses ComfyUI's built-in `pixel_space` VAE.
+- `loras/` contains Lenovo Ultra Real Krea2, Casual Snapshot Realism Krea2, Natural Photography Krea2 by SeedraAI, and Krea2 Useful LoRA v5.
+
+The four Hugging Face weights are checked against their published SHA-256 hashes. The five Civitai downloads use the exact supplied URLs and undergo Safetensors structure and payload-length checks. The Civitai endpoints could not be verified with a live download here.
+
+## 4. Custom nodes
+
+The Docker build installs rgthree-comfy Registry version `1.0.2610300006` for Power Lora Loader, including its requirements file if present. ComfyUI `v0.38.0` supplies native Krea2 and PiD support. [ComfyUI release](https://github.com/Comfy-Org/ComfyUI/releases/tag/v0.38.0)
+
+## 5. Deploy and open
+
+1. Extract the ZIP. Put the contents of its top-level folder in the root of a GitHub repository, including the hidden `.github` folder. A push to `main` or a manual run of **Build and publish RunPod ComfyUI image** builds and publishes the container to GHCR. Use RunPod registry credentials for a private GHCR image.
+2. After the build succeeds, create your RunPod GPU template using the settings above and launch the Pod. Watch the logs for **TEMPLATE READY**.
+3. Open JupyterLab on 8888. For a private character LoRA, upload it to `models/loras/character/`.
+4. Open ComfyUI on 8188. Load **BSSxPiD-Fast-HighRes-ComfyUI** from your workflows. You can also drag the ZIP's `workflows/Original.json` into ComfyUI.
+5. In the first **Load Diffusion Model** node, choose `DesireX3_INT8_ConvRot.safetensors`. Add or enable the LoRAs you want in Power Lora Loader, then queue the workflow.
+
+## 6. Original workflow and validation
+
+The embedded workflow is byte-for-byte identical to the uploaded JSON. Its initial first-stage selection is `BSS_DesireX4_Amateur_INT8_ConvRot.safetensors`. The package provisions the requested DesireX3 and neither installs nor aliases an X4 file. Choose the installed checkpoint before generation. The supplied LoRAs are available for manual activation.
+
+[Validation results](VALIDATION.md)

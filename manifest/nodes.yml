@@ -1,0 +1,28 @@
+schema_version: 1
+comfyui:
+  repository: https://github.com/Comfy-Org/ComfyUI.git
+  ref: v0.38.0
+  workflow_core_node_metadata_version: "0.38.0"
+  python: "3.12 (Ubuntu 24.04 system Python)"
+  pytorch: "2.9.1"
+  torchvision: "0.24.1"
+  cuda_wheel_index: "https://download.pytorch.org/whl/cu130"
+  cuda_runtime: "13.0.3"
+  note: "PyTorch and torchvision are pinned. Confirm NVIDIA driver compatibility on the selected RunPod GPU."
+custom_nodes:
+  - name: rgthree-comfy
+    repository: https://github.com/rgthree/rgthree-comfy
+    registry_package: https://registry.comfy.org/nodes/rgthree-comfy
+    version: "1.0.2610300006"
+    install_artifact: "https://cdn.comfy.org/rgthree/rgthree-comfy/1.0.2610300006/node.zip"
+    required_for_workflow: true
+    node_class: "Power Lora Loader (rgthree)"
+  - name: ComfyUI core PiD/Krea2 nodes
+    repository: https://github.com/Comfy-Org/ComfyUI
+    ref: v0.38.0
+    required_nodes:
+      - PiDConditioning
+      - EmptyChromaRadianceLatentImage
+      - ComfyMathExpression
+    required_for_workflow: true
+    note: "These nodes are declared as comfy-core in the uploaded workflow; no extra custom-node repository is added."

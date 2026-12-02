@@ -1,0 +1,48 @@
+{
+  "downloads": [
+    {
+      "destination": "diffusion_models/DesireX3_INT8_ConvRot.safetensors",
+      "url": "https://civitai.red/api/download/models/3411639?fileId=3303945"
+    },
+    {
+      "destination": "diffusion_models/pid_1.5_qwenimage_1024_to_4096_4step_bf16.safetensors",
+      "url": "https://huggingface.co/Comfy-Org/PixelDiT/resolve/main/diffusion_models/pid_1.5_qwenimage_1024_to_4096_4step_bf16.safetensors",
+      "sha256": "6abdd5377db01d4a9d8b013a2853c72d1673c6a6316a2a821345d92800277325"
+    },
+    {
+      "destination": "text_encoders/Huihui-Qwen3-VL-4B-Instruct-abliterated-fp8_scaled.safetensors",
+      "url": "https://huggingface.co/ahmed22xa/Huihui-Qwen3-VL-4B-Instruct-abliterated-comfy/resolve/main/Huihui-Qwen3-VL-4B-Instruct-abliterated-fp8_scaled.safetensors",
+      "sha256": "45fe15d359fbc6fe8773f24cebc34acedf5696d96d41a0c9a3039611ece3b866"
+    },
+    {
+      "destination": "text_encoders/gemma_2_2b_it_elm_fp8_scaled.safetensors",
+      "url": "https://huggingface.co/Comfy-Org/PixelDiT/resolve/main/text_encoders/gemma_2_2b_it_elm_fp8_scaled.safetensors",
+      "sha256": "87692b2ab1714028e29910ea645d96db656505ca0805051048d2298b225c02d1"
+    },
+    {
+      "destination": "vae/qwen_image_vae.safetensors",
+      "url": "https://huggingface.co/Comfy-Org/Krea-2/resolve/main/vae/qwen_image_vae.safetensors",
+      "sha256": "a70580f0213e67967ee9c95f05bb400e8fb08307e017a924bf3441223e023d1f"
+    },
+    {
+      "destination": "loras/Lenovo_Ultra_Real_Krea2.safetensors",
+      "url": "https://civitai.com/api/download/models/3075606?fileId=2954661"
+    },
+    {
+      "destination": "loras/Casual_Snapshot_Realism_Krea2.safetensors",
+      "url": "https://civitai.red/api/download/models/3371956?fileId=3263556"
+    },
+    {
+      "destination": "loras/Natural_Photography_Krea2_SeedraAI.safetensors",
+      "url": "https://civitai.red/api/download/models/3470538?fileId=3374662"
+    },
+    {
+      "destination": "loras/Krea2_Useful_LoRA_v5.safetensors",
+      "url": "https://civitai.red/api/download/models/3431552?fileId=3327545"
+    }
+  ],
+  "builtin": [
+    "pixel_space"
+  ],
+  "original_checkpoint_selection": "BSS_DesireX4_Amateur_INT8_ConvRot.safetensors"
+}
