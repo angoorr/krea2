@@ -21,7 +21,11 @@ The image uses NVIDIA CUDA 13.0, PyTorch 2.9.1 and an isolated JupyterLab 4.6.5 
 
 The complete [start.sh](start.sh) invokes [setup_models.py](scripts/setup_models.py). The image entrypoint starts JupyterLab and runs model setup automatically. It verifies cached files, resumes partial transfers when the same container disk is available, and installs finished files atomically. The inside-Pod ready message checks both homepages, authenticated Lab HTML, and the required ComfyUI nodes. The public Connect routes must also work to meet the ten-minute target. The CPU browser test runs during the image build only.
 
-Defaults are four concurrent transfers and a one-hour per-transfer timeout. Use `MODEL_DOWNLOAD_WORKERS` (1â€“6) and `MODEL_TRANSFER_TIMEOUT` (seconds) to tune throughput or retry on a slower connection. First boot duration depends on image pull time, model transfer speeds, and provider access.
+All nine files can start together. Remove an old MODEL_DOWNLOAD_WORKERS override or set it to 9. Values 1 through 9 are supported. Active transfers report bytes on disk and the last five seconds' average throughput, including zero progress. MODEL_TRANSFER_TIMEOUT sets the curl attempt timeout in seconds (default 3600). A low-speed timeout triggers after 30 seconds below 16 KiB/s. Connection retries keep partial files when possible.
+
+ComfyUI, JupyterLab and the installer start concurrently. Wait for TEMPLATE READY before selecting models. Refresh the UI if you opened it before verification finished. Local readiness requires successful model setup. The image includes no model weights and all new transfers use the container disk.
+
+For the angoorr repository, check the GitHub Actions job summary after building. The layer comparison step measures the published image against the Dec 3 deployment and fails if either total compressed bytes or largest-layer bytes did not shrink. Select the new immutable sha- tag only after the full job passes. Keep HTTP 8188 and 8888, zero volume disk and no network volume. See COLD-START.md for baseline measurements and the ten-minute acceptance test.
 
 ## 3. Model manifest
 

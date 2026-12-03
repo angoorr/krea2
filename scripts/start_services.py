@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import signal
 import subprocess
+import sys
 import time
 from urllib.error import URLError
 from urllib.request import Request, urlopen
@@ -80,20 +81,28 @@ def main():
     try:
         print("Starting token-protected JupyterLab on port 8888.", flush=True)
         services["JupyterLab"] = subprocess.Popen(jupyter_command(root), env=lab_env, start_new_session=True)
-        services["ComfyUI"] = subprocess.Popen(
+        services["Model installer"] = subprocess.Popen(
             ["/usr/local/bin/start.sh"], env=env, start_new_session=True
+        )
+        app_env = {key: value for key, value in env.items() if key not in {"CIVITAI_TOKEN", "HF_TOKEN"}}
+        services["ComfyUI"] = subprocess.Popen(
+            [sys.executable, "main.py", "--listen", "0.0.0.0", "--port", "8188"],
+            cwd=root, env=app_env, start_new_session=True,
         )
         ready = False
         next_check = 0.0
         while not stop_requested:
-            for name, process in services.items():
+            for name, process in list(services.items()):
                 status = process.poll()
+                if name == "Model installer" and status == 0:
+                    del services[name]
+                    continue
                 if status is not None:
                     print(f"{name} exited with status {status}.", flush=True)
                     if status < 0:
                         return 128 - status
                     return status or 1
-            if not ready and time.monotonic() >= next_check:
+            if "Model installer" not in services and not ready and time.monotonic() >= next_check:
                 next_check = time.monotonic() + 5
                 ready = services_ready(token)
                 if ready:

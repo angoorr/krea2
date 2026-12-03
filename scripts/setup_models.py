@@ -1,6 +1,7 @@
 """Install verified models before starting ComfyUI."""
 
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextlib import contextmanager
 import fcntl
 import hashlib
 import json
@@ -8,8 +9,49 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import threading
+import time
 
 from safetensors import SafetensorError, safe_open
+
+
+log_lock = threading.Lock()
+
+
+def log(message):
+    with log_lock:
+        print(message, flush=True)
+
+
+def bytes_written(path):
+    try:
+        return path.stat().st_size
+    except FileNotFoundError:
+        return 0
+
+
+@contextmanager
+def transfer_progress(name, path, interval=5):
+    done = threading.Event()
+    start = time.monotonic()
+    initial = bytes_written(path)
+
+    def report():
+        previous, last = initial, start
+        while not done.wait(interval):
+            now = time.monotonic()
+            total = bytes_written(path)
+            speed = max(0, total - previous) / (now - last) / 1e6
+            log(f"{name}: {total / 1e6:.1f} MB on disk, {speed:.1f} MB/s, {now - start:.0f}s elapsed")
+            previous, last = total, now
+
+    worker = threading.Thread(target=report, daemon=True)
+    worker.start()
+    try:
+        yield
+    finally:
+        done.set()
+        worker.join()
 
 
 def check_file(path, digest):
@@ -43,18 +85,18 @@ def install(asset, model_root, token, transfer_limit, mirror="", hf_token=""):
     with destination.with_suffix(".lock").open("ab") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if check_file(destination, digest):
-            print(f"Cached and verified {destination.name}", flush=True)
+            log(f"Cached and verified {destination.name}")
             return
         destination.unlink(missing_ok=True)
         if check_file(partial, digest):
             partial.replace(destination)
-            print(f"Recovered verified {destination.name}", flush=True)
+            log(f"Recovered verified {destination.name}")
             return
 
         command = [
             "curl", "--disable", "--fail", "--location", "--silent", "--show-error",
             "--proto", "=https", "--proto-redir", "=https", "--connect-timeout", "20",
-            "--speed-time", "90", "--speed-limit", "16384", "--max-time", str(transfer_limit),
+            "--speed-time", "30", "--speed-limit", "16384", "--max-time", str(transfer_limit),
             "--retry", "2", "--retry-connrefused", "--retry-max-time", str(transfer_limit),
             "--output", str(partial),
             "--write-out", f"{destination.name}: downloaded %{{size_download}} bytes in %{{time_total}} s at %{{speed_download}} bytes/s\\n",
@@ -63,30 +105,31 @@ def install(asset, model_root, token, transfer_limit, mirror="", hf_token=""):
         if auth:
             command.extend(["--config", "-"])
             headers = f'header = "Authorization: Bearer {auth}"\n'
-        print(f"Downloading {destination.name}", flush=True)
-        status = subprocess.run(
-            [*command, "--continue-at", "-", url], input=headers, text=True, check=False
-        ).returncode
-        if status == 33:
-            print(f"Server rejected resume for {destination.name}. Starting a fresh transfer.", flush=True)
-            partial.unlink(missing_ok=True)
-            status = subprocess.run([*command, url], input=headers, text=True, check=False).returncode
+        log(f"Downloading {destination.name}")
+        with transfer_progress(destination.name, partial):
+            status = subprocess.run(
+                [*command, "--continue-at", "-", url], input=headers, text=True, check=False
+            ).returncode
+            if status in (18, 56, 92):
+                log(f"Connection interrupted for {destination.name} (curl {status}); resuming once.")
+                status = subprocess.run(
+                    [*command, "--continue-at", "-", url], input=headers, text=True, check=False
+                ).returncode
+            if status == 33:
+                log(f"Server rejected resume for {destination.name}. Starting a fresh transfer.")
+                partial.unlink(missing_ok=True)
+                status = subprocess.run([*command, url], input=headers, text=True, check=False).returncode
         if status:
             raise RuntimeError(f"{destination.name}: curl exited with {status}. Any partial file was retained.")
+        log(f"Verifying {destination.name}")
         if not check_file(partial, digest):
             partial.unlink(missing_ok=True)
             raise RuntimeError(f"{destination.name}: downloaded file failed integrity checks.")
         partial.replace(destination)
-        print(f"Installed and verified {destination.name}", flush=True)
+        log(f"Installed and verified {destination.name}")
 
 
 def main():
-    import torch
-    from triton.runtime.driver import driver
-
-    if not torch.cuda.is_available():
-        raise SystemExit("ComfyUI requires a visible CUDA GPU.")
-    print(f"PyTorch {torch.__version__}, GPU {driver.active.get_current_target()}", flush=True)
     token = os.environ.pop("CIVITAI_TOKEN", "")
     mirror = os.environ.get("HF_MODEL_MIRROR", "")
     hf_token = os.environ.pop("HF_TOKEN", "")
@@ -96,10 +139,10 @@ def main():
         raise SystemExit("Set HF_TOKEN to a read token for the private mirror.")
     if token and not re.fullmatch(r"[A-Za-z0-9._~+/=-]+", token):
         raise SystemExit("CIVITAI_TOKEN must be a resolved Civitai token.")
-    workers = int(os.environ.get("MODEL_DOWNLOAD_WORKERS", "4"))
+    workers = int(os.environ.get("MODEL_DOWNLOAD_WORKERS", "9"))
     timeout = int(os.environ.get("MODEL_TRANSFER_TIMEOUT", "3600"))
-    if not 1 <= workers <= 6 or timeout < 60:
-        raise SystemExit("Set MODEL_DOWNLOAD_WORKERS to 1–6 and MODEL_TRANSFER_TIMEOUT to at least 60 seconds.")
+    if not 1 <= workers <= 9 or timeout < 60:
+        raise SystemExit("Set MODEL_DOWNLOAD_WORKERS to 1–9 and MODEL_TRANSFER_TIMEOUT to at least 60 seconds.")
     root = Path(os.environ["COMFYUI_ROOT"])
     model_root = root / "models"
     (model_root / "loras" / "character").mkdir(parents=True, exist_ok=True)
@@ -107,7 +150,7 @@ def main():
     failures = []
     with ThreadPoolExecutor(max_workers=workers) as pool:
         futures = [pool.submit(install, asset, model_root, token, timeout, mirror, hf_token) for asset in manifest["downloads"]]
-        for future in futures:
+        for future in as_completed(futures):
             try:
                 future.result()
             except (RuntimeError, OSError) as error:
@@ -115,9 +158,7 @@ def main():
                 failures.append(error)
     if failures:
         raise SystemExit(f"{len(failures)} model download(s) failed. Review the messages above.")
-    print("All nine configured model files passed integrity checks. Starting ComfyUI.", flush=True)
-    os.chdir(root)
-    os.execvp("python", ["python", "main.py", "--listen", "0.0.0.0", "--port", "8188"])
+    log("All nine configured model files passed integrity checks.")
 
 
 if __name__ == "__main__":

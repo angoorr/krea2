@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 # CUDA 13.0 runtime; PyTorch is pinned to a CUDA 13.0 wheel below.
-FROM nvidia/cuda:13.0.3-runtime-ubuntu24.04 AS runtime
+FROM nvidia/cuda:13.0.3-base-ubuntu24.04 AS system
 
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONUNBUFFERED=1 \
@@ -30,13 +30,26 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && python3 -m venv "${VIRTUAL_ENV}" \
     && "${VIRTUAL_ENV}/bin/python" -m pip install --upgrade pip setuptools wheel
 
-# CUDA 13.0 PyTorch wheels; do not let ComfyUI requirements replace this pin.
-RUN pip install --index-url https://download.pytorch.org/whl/cu130 \
-      "torch==${TORCH_VERSION}" "torchvision==${TORCHVISION_VERSION}"
+FROM system AS wheels
+RUN --mount=type=bind,source=scripts/split_runtime.py,target=/tmp/split_runtime.py \
+    pip install --index-url https://download.pytorch.org/whl/cu130 \
+      "torch==${TORCH_VERSION}" "torchvision==${TORCHVISION_VERSION}" \
+    && cd /opt/venv && find . -type f -print0 | sort -z | xargs -0 sha256sum > /runtime.SHA256 \
+    && /usr/bin/python3 /tmp/split_runtime.py
+
+FROM system AS runtime
+COPY --from=wheels /opt/venv/ /opt/venv/
+COPY --from=wheels /runtime-parts/0/ /opt/venv/
+COPY --from=wheels /runtime-parts/1/ /opt/venv/
+COPY --from=wheels /runtime-parts/2/ /opt/venv/
+RUN --mount=type=bind,from=wheels,source=/runtime.SHA256,target=/tmp/runtime.SHA256 \
+    cd /opt/venv && sha256sum --quiet -c /tmp/runtime.SHA256 \
+    && python -c 'import torch, torchvision, triton; assert torch.version.cuda == "13.0"' && pip check
 
 RUN git clone --depth 1 --branch "${COMFYUI_REF}" \
       https://github.com/Comfy-Org/ComfyUI.git "${COMFYUI_ROOT}" \
     && cd "${COMFYUI_ROOT}" \
+    && rm -rf .git \
     && printf 'torch==%s\ntorchvision==%s\n' "${TORCH_VERSION}" "${TORCHVISION_VERSION}" > /tmp/torch-constraints.txt \
     && pip install -c /tmp/torch-constraints.txt -r requirements.txt \
     && pip check \
