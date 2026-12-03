@@ -8,7 +8,7 @@ import re
 
 root = Path(__file__).resolve().parents[1]
 dockerfile = (root / "Dockerfile").read_text(encoding="utf-8")
-for source in re.findall(r"^COPY (?:--\S+ )?(\S+)\s", dockerfile, re.MULTILINE):
+for source in re.findall(r"^COPY (?!.*--from=)(?:--\S+ )?(\S+)\s", dockerfile, re.MULTILINE):
     assert (root / source).is_file(), f"Missing Docker COPY source: {source}"
 
 original = (root / "workflows/Original.json").read_bytes()
@@ -52,6 +52,8 @@ for asset in assets:
         assert asset["url"].startswith("https://huggingface.co/")
         assert asset["url"].endswith("/" + Path(asset["destination"]).name)
 
-for name in ("scripts/start_services.py", "scripts/setup_models.py"):
-    compile((root / name).read_bytes(), name, "exec")
+for source in re.findall(r"--mount=type=bind,source=([^, ]+)", dockerfile):
+    assert (root / source).is_file(), f"Missing Docker mount source: {source}"
+for script in (root / "scripts").glob("*.py"):
+    compile(script.read_bytes(), str(script), "exec")
 print("PASS: all five supplied links, all four exact workflow file destinations, and Python syntax")

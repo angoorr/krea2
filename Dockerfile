@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 # CUDA 13.0 runtime; PyTorch is pinned to a CUDA 13.0 wheel below.
-FROM nvidia/cuda:13.0.3-runtime-ubuntu24.04
+FROM nvidia/cuda:13.0.3-runtime-ubuntu24.04 AS runtime
 
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONUNBUFFERED=1 \
@@ -92,15 +92,13 @@ PY
 
 # Use an isolated environment so Jupyter dependencies cannot replace ComfyUI packages.
 RUN python3 -m venv /opt/jupyter \
-    && /opt/jupyter/bin/python -m pip install "jupyterlab==4.6.5" \
+    && /opt/jupyter/bin/python -m pip install "jupyterlab==4.6.5" "jupyter-server==2.21.1" \
     && /opt/jupyter/bin/python -m pip check \
     && /opt/jupyter/bin/jupyter-lab --version
 
 COPY scripts/start_services.py /usr/local/bin/start-services.py
-RUN set -eu; level=$(grep -o -- '--ServerApp.log_level=[A-Z]*' /usr/local/bin/start-services.py); \
-    /opt/jupyter/bin/jupyter-lab "$level" --allow-root --no-browser --ServerApp.ip=127.0.0.1 --ServerApp.port=8888 --ServerApp.port_retries=0 >/tmp/lab-probe.log 2>&1 & pid=$!; \
-    trap 'kill "$pid" 2>/dev/null || true; rm -f /tmp/lab-probe.log' EXIT; \
-    for attempt in $(seq 1 45); do kill -0 "$pid" || exit 1; if curl -fsS http://127.0.0.1:8888/login >/dev/null 2>&1; then exit 0; fi; sleep 1; done; exit 1
+COPY scripts/jupyter_entry.py /opt/jupyter/lib/python3.12/site-packages/jupyter_entry.py
+COPY scripts/comfy_entry.py /opt/ComfyUI/custom_nodes/runpod_connect_entry.py
 COPY workflows/Original.json /opt/ComfyUI/user/default/workflows/BSSxPiD-Fast-HighRes-ComfyUI.json
 COPY manifest/assets.json /usr/local/share/runpod/assets.json
 COPY scripts/setup_models.py /usr/local/bin/setup-models.py
@@ -110,3 +108,11 @@ RUN bash -n /usr/local/bin/start.sh
 WORKDIR ${COMFYUI_ROOT}
 EXPOSE 8188 8888
 ENTRYPOINT ["/opt/venv/bin/python", "/usr/local/bin/start-services.py"]
+
+FROM runtime AS checked
+RUN --mount=type=bind,source=scripts/preflight.py,target=/tmp/preflight.py \
+    --mount=type=tmpfs,target=/root \
+    python /tmp/preflight.py && touch /tmp/browser-check-passed
+
+FROM runtime
+COPY --from=checked /tmp/browser-check-passed /usr/local/share/runpod/browser-check-passed

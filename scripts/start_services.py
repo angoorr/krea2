@@ -7,14 +7,20 @@ import signal
 import subprocess
 import time
 from urllib.error import URLError
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 
-def services_ready():
+def services_ready(token):
     try:
-        # Jupyter's unauthenticated login page confirms availability without transmitting its token.
-        with urlopen("http://127.0.0.1:8888/login", timeout=2):
-            pass
+        for path, marker in (("/", b"Open JupyterLab"), ("/lab", b"jupyter-config-data")):
+            url = f"http://127.0.0.1:8888{path}"
+            headers = {"Authorization": f"token {token}"} if path == "/lab" else {}
+            with urlopen(Request(url, headers=headers), timeout=2) as page:
+                if page.geturl() != url or marker not in page.read():
+                    return False
+        with urlopen("http://127.0.0.1:8188/", timeout=2) as page:
+            if page.headers.get_content_type() != "text/html":
+                return False
         with urlopen("http://127.0.0.1:8188/object_info", timeout=5) as response:
             nodes = json.load(response)
     except (URLError, TimeoutError, OSError):
@@ -25,6 +31,21 @@ def services_ready():
     if missing:
         raise SystemExit(f"ComfyUI did not register required nodes: {', '.join(sorted(missing))}")
     return True
+
+
+def jupyter_command(root):
+    return [
+        "/opt/jupyter/bin/jupyter-lab",
+        "--no-browser",
+        "--allow-root",
+        "--ServerApp.ip=0.0.0.0",
+        "--ServerApp.port=8888",
+        "--ServerApp.port_retries=0",
+        "--ServerApp.allow_remote_access=True",
+        "--ServerApp.log_level=WARN",
+        "--ServerApp.extra_services=jupyter_entry",
+        f"--ServerApp.root_dir={root}",
+    ]
 
 
 def main():
@@ -39,17 +60,6 @@ def main():
     lab_env.pop("CIVITAI_TOKEN", None)
     lab_env.pop("HF_TOKEN", None)
     lab_env["JUPYTER_TOKEN"] = token
-    lab_command = [
-        "/opt/jupyter/bin/jupyter-lab",
-        "--no-browser",
-        "--allow-root",
-        "--ServerApp.ip=0.0.0.0",
-        "--ServerApp.port=8888",
-        "--ServerApp.port_retries=0",
-        "--ServerApp.allow_remote_access=True",
-        "--ServerApp.log_level=WARN",
-        f"--ServerApp.root_dir={root}",
-    ]
     services = {}
     stop_requested = False
 
@@ -69,7 +79,7 @@ def main():
 
     try:
         print("Starting token-protected JupyterLab on port 8888.", flush=True)
-        services["JupyterLab"] = subprocess.Popen(lab_command, env=lab_env, start_new_session=True)
+        services["JupyterLab"] = subprocess.Popen(jupyter_command(root), env=lab_env, start_new_session=True)
         services["ComfyUI"] = subprocess.Popen(
             ["/usr/local/bin/start.sh"], env=env, start_new_session=True
         )
@@ -85,9 +95,10 @@ def main():
                     return status or 1
             if not ready and time.monotonic() >= next_check:
                 next_check = time.monotonic() + 5
-                ready = services_ready()
+                ready = services_ready(token)
                 if ready:
-                    print("=== TEMPLATE READY — You can now upload your Character LoRA and open ComfyUI ===", flush=True)
+                    print("Both services passed local browser checks. Open ports 8188 and 8888 in RunPod Connect.", flush=True)
+                    print("=== TEMPLATE READY (inside Pod) ===", flush=True)
             time.sleep(0.2)
         return 0
     finally:

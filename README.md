@@ -5,7 +5,7 @@
 | RunPod field | Setting |
 | --- | --- |
 | Template type | GPU Pod, Linux x86-64 |
-| Container image | `ghcr.io/<your-lowercase-github-owner>/runpod-comfyui-desirex3-pid:latest` after the included build publishes it |
+| Container image | `ghcr.io/<your-lowercase-github-owner>/runpod-comfyui-desirex3-pid:sha-<full-commit-sha>` from the successful build |
 | Container start command | Leave blank to use the image entrypoint |
 | Container disk | 100 GB starting allocation |
 | Volume disk | 0 GB |
@@ -13,15 +13,15 @@
 | HTTP ports | 8188 ComfyUI, 8888 JupyterLab |
 | TCP ports | Leave blank. This image runs ComfyUI and JupyterLab. Use JupyterLab Terminal for shell access. |
 | Environment variables | `JUPYTER_TOKEN` is required. Set `CIVITAI_TOKEN` as a RunPod secret for authenticated downloads. |
-| GPU | Use a host with CUDA 13.0 driver support. Start with a 48 GB Ampere/Ada GPU such as RTX A6000 or L40S. A 24 GB RTX 4090 is a trial tier. VRAM for the original 2048 × 3584 graph has yet to be measured. |
+| GPU | Use a host with CUDA 13.0 driver support. Start with a 48 GB Ampere/Ada GPU such as RTX A6000 or L40S. A 24 GB RTX 4090 is a trial tier. VRAM for the original 2048 Ã— 3584 graph has yet to be measured. |
 
 The image uses NVIDIA CUDA 13.0, PyTorch 2.9.1 and an isolated JupyterLab 4.6.5 environment. The container disk is temporary. Download your work and outputs before stopping or terminating the Pod. JupyterLab is token-protected. Restrict access to the ComfyUI connection URL, which serves a UI without its own login. [RunPod storage documentation](https://docs.runpod.io/pods/storage/types)
 
 ## 2. Startup
 
-The complete [start.sh](start.sh) invokes [setup_models.py](scripts/setup_models.py). The image entrypoint starts JupyterLab and runs model setup automatically. It verifies cached files, resumes partial transfers when the same container disk is available, and installs finished files atomically. It prints the ready message after checking that JupyterLab responds and ComfyUI registers the required nodes.
+The complete [start.sh](start.sh) invokes [setup_models.py](scripts/setup_models.py). The image entrypoint starts JupyterLab and runs model setup automatically. It verifies cached files, resumes partial transfers when the same container disk is available, and installs finished files atomically. The inside-Pod ready message checks both homepages, authenticated Lab HTML, and the required ComfyUI nodes. The public Connect routes must also work to meet the ten-minute target. The CPU browser test runs during the image build only.
 
-Defaults are four concurrent transfers and a one-hour per-transfer timeout. Use `MODEL_DOWNLOAD_WORKERS` (1–6) and `MODEL_TRANSFER_TIMEOUT` (seconds) to tune throughput or retry on a slower connection. First boot duration depends on image pull time, model transfer speeds, and provider access.
+Defaults are four concurrent transfers and a one-hour per-transfer timeout. Use `MODEL_DOWNLOAD_WORKERS` (1â€“6) and `MODEL_TRANSFER_TIMEOUT` (seconds) to tune throughput or retry on a slower connection. First boot duration depends on image pull time, model transfer speeds, and provider access.
 
 ## 3. Model manifest
 
@@ -34,16 +34,20 @@ Defaults are four concurrent transfers and a one-hour per-transfer timeout. Use 
 
 The four Hugging Face weights are checked against their published SHA-256 hashes. The five Civitai downloads use the exact supplied URLs and undergo Safetensors structure and payload-length checks. The Civitai endpoints could not be verified with a live download here.
 
+To use your private Hugging Face mirror for the five Civitai assets, set HF_MODEL_MIRROR to owner/repository and HF_TOKEN to a scoped read token. Match the five destination paths in assets.json exactly. Leave HF_MODEL_MIRROR unset to use the original providers.
+
 ## 4. Custom nodes
 
 The Docker build installs rgthree-comfy Registry version `1.0.2610300006` for Power Lora Loader, including its requirements file if present. ComfyUI `v0.38.0` supplies native Krea2 and PiD support. [ComfyUI release](https://github.com/Comfy-Org/ComfyUI/releases/tag/v0.38.0)
 
+A small bundled HTTP handler serves a static landing page for cross-site browser navigation to the ComfyUI homepage. Other requests follow the standard ComfyUI handlers. JupyterLab uses a separate entry handler for GET and HEAD on its root path.
+
 ## 5. Deploy and open
 
 1. Extract the ZIP. Put the contents of its top-level folder in the root of a GitHub repository, including the hidden `.github` folder. A push to `main` or a manual run of **Build and publish RunPod ComfyUI image** builds and publishes the container to GHCR. Use RunPod registry credentials for a private GHCR image.
-2. After the build succeeds, create your RunPod GPU template using the settings above and launch the Pod. Watch the logs for **TEMPLATE READY**.
-3. Open JupyterLab on 8888. For a private character LoRA, upload it to `models/loras/character/`.
-4. Open ComfyUI on 8188. Load **BSSxPiD-Fast-HighRes-ComfyUI** from your workflows. You can also drag the ZIP's `workflows/Original.json` into ComfyUI.
+2. After the build succeeds, select the newly published sha- tag in your RunPod GPU template using the settings above and launch the Pod. Watch the logs for **TEMPLATE READY**.
+3. Open JupyterLab on 8888. Its entry page opens /lab. Enter your JUPYTER_TOKEN when prompted. For a private character LoRA, upload it to `models/loras/character/`.
+4. Open ComfyUI on 8188. If Connect displays an Open ComfyUI link, click it once. Load **BSSxPiD-Fast-HighRes-ComfyUI** from your workflows. You can also drag the ZIP's `workflows/Original.json` into ComfyUI.
 5. In the first **Load Diffusion Model** node, choose `DesireX3_INT8_ConvRot.safetensors`. Add or enable the LoRAs you want in Power Lora Loader, then queue the workflow.
 
 ## 6. Original workflow and validation
