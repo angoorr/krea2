@@ -46,6 +46,7 @@ jobs:
             type=sha,format=long
 
       - name: Build and push
+        id: build
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -56,3 +57,9 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=min,timeout=3m,ignore-error=true
+
+      - name: Compare compressed layer sizes with the deployed image
+        if: github.repository_owner == 'angoorr'
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: python scripts/report_layers.py ghcr.io/angoorr/runpod-comfyui-desirex3-pid "$DIGEST"
