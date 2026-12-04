@@ -1,5 +1,15 @@
 # syntax=docker/dockerfile:1.7
 # CUDA 13.0 runtime; PyTorch is pinned to a CUDA 13.0 wheel below.
+FROM scratch AS package
+COPY scripts/start_services.py /usr/local/bin/start-services.py
+COPY scripts/jupyter_entry.py /opt/jupyter/lib/python3.12/site-packages/jupyter_entry.py
+COPY scripts/comfy_entry.py /opt/ComfyUI/custom_nodes/runpod_connect_entry.py
+COPY workflows/Original.json /opt/ComfyUI/user/default/workflows/BSSxPiD-Fast-HighRes-ComfyUI.json
+COPY manifest/assets.json /usr/local/share/runpod/assets.json
+COPY scripts/setup_models.py /usr/local/bin/setup-models.py
+COPY --chmod=755 start.sh /usr/local/bin/start.sh
+COPY scripts/range_download.py /usr/local/bin/range_download.py
+
 FROM nvidia/cuda:13.0.3-base-ubuntu24.04 AS system
 
 ENV DEBIAN_FRONTEND=noninteractive \
@@ -32,7 +42,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 FROM system AS wheels
 RUN --mount=type=bind,source=scripts/split_runtime.py,target=/tmp/split_runtime.py \
-    pip install --index-url https://download.pytorch.org/whl/cu130 \
+    pip install --no-compile --index-url https://download.pytorch.org/whl/cu130 \
       "torch==${TORCH_VERSION}" "torchvision==${TORCHVISION_VERSION}" \
     && cd /opt/venv && find . -type f -print0 | sort -z | xargs -0 sha256sum > /runtime.SHA256 \
     && /usr/bin/python3 /tmp/split_runtime.py
@@ -105,17 +115,11 @@ PY
 
 # Use an isolated environment so Jupyter dependencies cannot replace ComfyUI packages.
 RUN python3 -m venv /opt/jupyter \
-    && /opt/jupyter/bin/python -m pip install "jupyterlab==4.6.5" "jupyter-server==2.21.1" \
+    && /opt/jupyter/bin/python -m pip install --no-compile "jupyterlab==4.6.5" "jupyter-server==2.21.1" \
     && /opt/jupyter/bin/python -m pip check \
     && /opt/jupyter/bin/jupyter-lab --version
 
-COPY scripts/start_services.py /usr/local/bin/start-services.py
-COPY scripts/jupyter_entry.py /opt/jupyter/lib/python3.12/site-packages/jupyter_entry.py
-COPY scripts/comfy_entry.py /opt/ComfyUI/custom_nodes/runpod_connect_entry.py
-COPY workflows/Original.json /opt/ComfyUI/user/default/workflows/BSSxPiD-Fast-HighRes-ComfyUI.json
-COPY manifest/assets.json /usr/local/share/runpod/assets.json
-COPY scripts/setup_models.py /usr/local/bin/setup-models.py
-COPY --chmod=755 start.sh /usr/local/bin/start.sh
+COPY --from=package / /
 RUN bash -n /usr/local/bin/start.sh
 
 WORKDIR ${COMFYUI_ROOT}

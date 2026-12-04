@@ -70,7 +70,7 @@ def check_file(path, digest):
     return True
 
 
-def install(asset, model_root, token, transfer_limit, mirror="", hf_token=""):
+def install(asset, model_root, token, transfer_limit, mirror="", hf_token="", streams=3):
     destination = model_root / asset["destination"]
     destination.parent.mkdir(parents=True, exist_ok=True)
     partial = destination.with_suffix(".part")
@@ -106,19 +106,25 @@ def install(asset, model_root, token, transfer_limit, mirror="", hf_token=""):
             command.extend(["--config", "-"])
             headers = f'header = "Authorization: Bearer {auth}"\n'
         log(f"Downloading {destination.name}")
-        with transfer_progress(destination.name, partial):
-            status = subprocess.run(
-                [*command, "--continue-at", "-", url], input=headers, text=True, check=False
-            ).returncode
-            if status in (18, 56, 92):
-                log(f"Connection interrupted for {destination.name} (curl {status}); resuming once.")
+        ranged = False
+        if streams > 1 and not partial.exists() and asset["destination"].split("/")[0] in {"diffusion_models", "text_encoders"}:
+            from range_download import download
+            ranged = download(url, auth, partial, digest, streams, transfer_limit, log)
+        status = 0
+        if not ranged:
+            with transfer_progress(destination.name, partial):
                 status = subprocess.run(
                     [*command, "--continue-at", "-", url], input=headers, text=True, check=False
                 ).returncode
-            if status == 33:
-                log(f"Server rejected resume for {destination.name}. Starting a fresh transfer.")
-                partial.unlink(missing_ok=True)
-                status = subprocess.run([*command, url], input=headers, text=True, check=False).returncode
+                if status in (18, 56, 92):
+                    log(f"Connection interrupted for {destination.name} (curl {status}); resuming once.")
+                    status = subprocess.run(
+                        [*command, "--continue-at", "-", url], input=headers, text=True, check=False
+                    ).returncode
+                if status == 33:
+                    log(f"Server rejected resume for {destination.name}. Starting a fresh transfer.")
+                    partial.unlink(missing_ok=True)
+                    status = subprocess.run([*command, url], input=headers, text=True, check=False).returncode
         if status:
             raise RuntimeError(f"{destination.name}: curl exited with {status}. Any partial file was retained.")
         log(f"Verifying {destination.name}")
@@ -140,6 +146,9 @@ def main():
     if token and not re.fullmatch(r"[A-Za-z0-9._~+/=-]+", token):
         raise SystemExit("CIVITAI_TOKEN must be a resolved Civitai token.")
     workers = int(os.environ.get("MODEL_DOWNLOAD_WORKERS", "9"))
+    streams = int(os.environ.get("MODEL_STREAMS_PER_LARGE_FILE", "3"))
+    if not 1 <= streams <= 4:
+        raise SystemExit("MODEL_STREAMS_PER_LARGE_FILE must be 1–4.")
     timeout = int(os.environ.get("MODEL_TRANSFER_TIMEOUT", "3600"))
     if not 1 <= workers <= 9 or timeout < 60:
         raise SystemExit("Set MODEL_DOWNLOAD_WORKERS to 1–9 and MODEL_TRANSFER_TIMEOUT to at least 60 seconds.")
@@ -149,7 +158,7 @@ def main():
     manifest = json.loads(Path("/usr/local/share/runpod/assets.json").read_text())
     failures = []
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        futures = [pool.submit(install, asset, model_root, token, timeout, mirror, hf_token) for asset in manifest["downloads"]]
+        futures = [pool.submit(install, asset, model_root, token, timeout, mirror, hf_token, streams) for asset in manifest["downloads"]]
         for future in as_completed(futures):
             try:
                 future.result()

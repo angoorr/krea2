@@ -13,7 +13,7 @@
 | HTTP ports | 8188 ComfyUI, 8888 JupyterLab |
 | TCP ports | Leave blank. This image runs ComfyUI and JupyterLab. Use JupyterLab Terminal for shell access. |
 | Environment variables | `JUPYTER_TOKEN` is required. Set `CIVITAI_TOKEN` as a RunPod secret for authenticated downloads. |
-| GPU | Use a host with CUDA 13.0 driver support. Start with a 48 GB Ampere/Ada GPU such as RTX A6000 or L40S. A 24 GB RTX 4090 is a trial tier. VRAM for the original 2048 Ã— 3584 graph has yet to be measured. |
+| GPU | Use a host with CUDA 13.0 driver support. Start with a 48 GB Ampere/Ada GPU such as RTX A6000 or L40S. A 24 GB RTX 4090 is a trial tier. VRAM for the original 2048 Ãƒâ€” 3584 graph has yet to be measured. |
 
 The image uses NVIDIA CUDA 13.0, PyTorch 2.9.1 and an isolated JupyterLab 4.6.5 environment. The container disk is temporary. Download your work and outputs before stopping or terminating the Pod. JupyterLab is token-protected. Restrict access to the ComfyUI connection URL, which serves a UI without its own login. [RunPod storage documentation](https://docs.runpod.io/pods/storage/types)
 
@@ -25,7 +25,13 @@ All nine files can start together. Remove an old MODEL_DOWNLOAD_WORKERS override
 
 ComfyUI, JupyterLab and the installer start concurrently. Wait for TEMPLATE READY before selecting models. Refresh the UI if you opened it before verification finished. Local readiness requires successful model setup. The image includes no model weights and all new transfers use the container disk.
 
-For the angoorr repository, check the GitHub Actions job summary after building. The layer comparison step measures the published image against the Dec 3 deployment and fails if either total compressed bytes or largest-layer bytes did not shrink. Select the new immutable sha- tag only after the full job passes. Keep HTTP 8188 and 8888, zero volume disk and no network volume. See COLD-START.md for baseline measurements and the ten-minute acceptance test.
+The build requests gzip level 9 for newly emitted layers and preserves reusable base layers. Before renting a GPU, open the Actions job summary. For the angoorr repository it compares the published linux/amd64 manifest with the fd8a6545 deployment in logs (17). Both total compressed bytes and layer count must fall before the job passes. Use the new immutable sha- tag only after green CI.
+
+To use a second image registry, create a Docker Hub repository you control. In GitHub Settings → Secrets and variables → Actions, set variable DOCKERHUB_IMAGE to your lowercase namespace/repository and add secrets DOCKERHUB_USERNAME and DOCKERHUB_TOKEN with push access to the destination. After a successful build and mirror step, use docker.io/<namespace>/<repository>:sha-<full-commit-sha> in RunPod. For private images also configure RunPod registry read credentials. Without the variable, only GHCR is used. This mirror serves the Docker image, independently of the optional Civitai model mirror.
+
+MODEL_STREAMS_PER_LARGE_FILE defaults to 3 (1 disables segmentation; maximum 4). The downloader requests disjoint byte ranges for fresh diffusion models and encoders of at least 256 MiB. It checks Content-Range boundaries and a strong ETag or a configured SHA-256, writes directly into a staging file and verifies before publication. In-progress range speeds use actual received bytes. Existing ordinary partial transfers use resumable curl. If the provider rejects ranges, the downloader falls back to curl. A hard Pod stop during segmented download can require restarting that file. Small files already transfer concurrently. Increasing streams can hurt performance on a saturated connection. Start with the defaults.
+
+See COLD-START.md for timing evidence and the ten-minute acceptance test.
 
 ## 3. Model manifest
 
