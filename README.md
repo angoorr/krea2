@@ -65,3 +65,5 @@ A small bundled HTTP handler serves a static landing page for cross-site browser
 The embedded workflow is byte-for-byte identical to the uploaded JSON. Its initial first-stage selection is `BSS_DesireX4_Amateur_INT8_ConvRot.safetensors`. The package provisions the requested DesireX3 and neither installs nor aliases an X4 file. Choose the installed checkpoint before generation. The supplied LoRAs are available for manual activation.
 
 [Validation results](VALIDATION.md)
+
+Large segmented downloads reconnect slow ranges from their last written byte after a 25-second sample below 2 MB/s per range, with at most two reconnects. Optionally set HF_RANGE_MIRROR_BASE to an independent HTTPS object-store prefix serving the exact hash-pinned files at their manifest destination paths (such as text_encoders/filename). The mirror must allow GET byte ranges without Hugging Face credentials. The first range retry tries the mirror and the last uses the original source. Final SHA-256 verification remains required.

@@ -109,7 +109,11 @@ def install(asset, model_root, token, transfer_limit, mirror="", hf_token="", st
         ranged = False
         if streams > 1 and not partial.exists() and asset["destination"].split("/")[0] in {"diffusion_models", "text_encoders"}:
             from range_download import download
-            ranged = download(url, auth, partial, digest, streams, transfer_limit, log)
+            alternate = None
+            base = os.environ.get("HF_RANGE_MIRROR_BASE", "").rstrip("/")
+            if base.startswith("https://") and digest and url.startswith("https://huggingface.co/"):
+                alternate = f"{base}/{asset['destination']}"
+            ranged = download(url, auth, partial, digest, streams, transfer_limit, log, alternate_url=alternate)
         status = 0
         if not ranged:
             with transfer_progress(destination.name, partial):
