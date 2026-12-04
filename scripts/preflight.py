@@ -8,6 +8,7 @@ import subprocess
 import sys
 import time
 from contextlib import ExitStack
+from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 
@@ -47,6 +48,10 @@ with ExitStack() as stack:
                         raise ValueError(f"Unexpected browser response for {path}")
                     if port == 8888 and path == "/" and b"Open JupyterLab" not in page.read():
                         raise ValueError("JupyterLab entry page missing")
+            # RunPod Connect polls this authenticated URL for port 8888.
+            status_url = "http://127.0.0.1:8888/api/status?" + urlencode({"token": token})
+            with urlopen(status_url, timeout=2) as status:
+                assert status.geturl() == status_url and "kernels" in json.load(status)
             with urlopen(Request("http://127.0.0.1:8888/", method="HEAD"), timeout=2) as head:
                 assert head.geturl().endswith(":8888/") and head.status == 200
             with urlopen("http://127.0.0.1:8888/lab", timeout=2) as anonymous:

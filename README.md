@@ -12,7 +12,7 @@
 | Network Volume | None |
 | HTTP ports | 8188 ComfyUI, 8888 JupyterLab |
 | TCP ports | Leave blank. This image runs ComfyUI and JupyterLab. Use JupyterLab Terminal for shell access. |
-| Environment variables | `JUPYTER_TOKEN` is required. Set `CIVITAI_TOKEN` as a RunPod secret for authenticated downloads. |
+| Environment variables | Use the Pod's `JUPYTER_PASSWORD` for RunPod Connect on port 8888. The launcher passes it to Jupyter as its token. Older installations can still use `JUPYTER_TOKEN` alone for manual login. Set `CIVITAI_TOKEN` as a RunPod secret for authenticated downloads. |
 | GPU | Use a host with CUDA 13.0 driver support. Start with a 48 GB Ampere/Ada GPU such as RTX A6000 or L40S. A 24 GB RTX 4090 is a trial tier. VRAM for the original 2048 Ãƒâ€” 3584 graph has yet to be measured. |
 
 The image uses NVIDIA CUDA 13.0, PyTorch 2.9.1 and an isolated JupyterLab 4.6.5 environment. The container disk is temporary. Download your work and outputs before stopping or terminating the Pod. JupyterLab is token-protected. Restrict access to the ComfyUI connection URL, which serves a UI without its own login. [RunPod storage documentation](https://docs.runpod.io/pods/storage/types)
@@ -56,7 +56,7 @@ A small bundled HTTP handler serves a static landing page for cross-site browser
 
 1. Extract the ZIP. Put the contents of its top-level folder in the root of a GitHub repository, including the hidden `.github` folder. A push to `main` or a manual run of **Build and publish RunPod ComfyUI image** builds and publishes the container to GHCR. Use RunPod registry credentials for a private GHCR image.
 2. After the build succeeds, select the newly published sha- tag in your RunPod GPU template using the settings above and launch the Pod. Watch the logs for **TEMPLATE READY**.
-3. Open JupyterLab on 8888. Its entry page opens /lab. Enter your JUPYTER_TOKEN when prompted. For a private character LoRA, upload it to `models/loras/character/`.
+3. Open JupyterLab on 8888. Its entry page opens /lab. If prompted, enter the Pod's JUPYTER_PASSWORD. For a private character LoRA, upload it to `models/loras/character/`.
 4. Open ComfyUI on 8188. If Connect displays an Open ComfyUI link, click it once. Load **BSSxPiD-Fast-HighRes-ComfyUI** from your workflows. You can also drag the ZIP's `workflows/Original.json` into ComfyUI.
 5. In the first **Load Diffusion Model** node, choose `DesireX3_INT8_ConvRot.safetensors`. Add or enable the LoRAs you want in Power Lora Loader, then queue the workflow.
 

@@ -51,9 +51,10 @@ def jupyter_command(root):
 
 def main():
     env = os.environ.copy()
-    token = env.pop("JUPYTER_TOKEN", "")
+    legacy_token = env.pop("JUPYTER_TOKEN", "")
+    token = env.pop("JUPYTER_PASSWORD", "") or legacy_token
     if not token.strip() or token.lstrip().startswith("{{"):
-        raise SystemExit("Set JUPYTER_TOKEN to a resolved RunPod secret before starting this image.")
+        raise SystemExit("Set JUPYTER_PASSWORD to a resolved Jupyter credential before starting this image.")
 
     root = Path(env["COMFYUI_ROOT"])
     (root / "models" / "loras").mkdir(parents=True, exist_ok=True)
