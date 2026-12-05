@@ -61,6 +61,7 @@ def main():
     lab_env = env.copy()
     lab_env.pop("CIVITAI_TOKEN", None)
     lab_env.pop("HF_TOKEN", None)
+    lab_env.pop("CHARACTER_LORA_URL", None)
     lab_env["JUPYTER_TOKEN"] = token
     services = {}
     stop_requested = False
@@ -85,7 +86,7 @@ def main():
         services["Model installer"] = subprocess.Popen(
             ["/usr/local/bin/start.sh"], env=env, start_new_session=True
         )
-        app_env = {key: value for key, value in env.items() if key not in {"CIVITAI_TOKEN", "HF_TOKEN"}}
+        app_env = {key: value for key, value in env.items() if key not in {"CIVITAI_TOKEN", "HF_TOKEN", "CHARACTER_LORA_URL"}}
         services["ComfyUI"] = subprocess.Popen(
             [sys.executable, "main.py", "--listen", "0.0.0.0", "--port", "8188"],
             cwd=root, env=app_env, start_new_session=True,

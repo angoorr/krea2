@@ -11,6 +11,7 @@ import re
 import subprocess
 import threading
 import time
+from urllib.parse import unquote, urlsplit
 
 from safetensors import SafetensorError, safe_open
 
@@ -70,6 +71,22 @@ def check_file(path, digest):
     return True
 
 
+def character_asset(env):
+    url = env.get("CHARACTER_LORA_URL", "").strip()
+    if not url:
+        return None
+    source = urlsplit(url)
+    if source.scheme != "https" or not source.hostname or source.username or source.password or source.fragment:
+        raise SystemExit("CHARACTER_LORA_URL must be a direct HTTPS file URL.")
+    name = env.get("CHARACTER_LORA_FILENAME") or unquote(source.path.rsplit("/", 1)[-1])
+    if not re.fullmatch(r"[\w-][\w .-]{0,180}\.safetensors", name):
+        raise SystemExit("Set CHARACTER_LORA_FILENAME to a plain .safetensors filename.")
+    digest = env.get("CHARACTER_LORA_SHA256", "").strip().lower()
+    if digest and not re.fullmatch("[0-9a-f]{64}", digest):
+        raise SystemExit("CHARACTER_LORA_SHA256 must contain 64 hex digits.")
+    return {"destination": f"loras/character/{name}", "url": url, "sha256": digest, "character": True}
+
+
 def install(asset, model_root, token, transfer_limit, mirror="", hf_token="", streams=3):
     destination = model_root / asset["destination"]
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -78,23 +95,36 @@ def install(asset, model_root, token, transfer_limit, mirror="", hf_token="", st
     url = asset["url"]
     civitai = url.startswith(("https://civitai.com/", "https://civitai.red/"))
     auth = token if civitai else ""
-    if civitai and mirror:
+    character = asset.get("character", False)
+    if character:
+        streams = 2
+        if url.startswith("https://huggingface.co/"):
+            auth = hf_token
+            if auth and not re.fullmatch(r"[A-Za-z0-9_]+", auth):
+                raise RuntimeError("Set HF_TOKEN to a resolved Hugging Face read token.")
+    if civitai and mirror and not character:
         url = f"https://huggingface.co/{mirror}/resolve/main/{asset['destination']}"
         auth = hf_token
 
     with destination.with_suffix(".lock").open("ab") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        if check_file(destination, digest):
+        if (not character or digest) and check_file(destination, digest):
             log(f"Cached and verified {destination.name}")
             return
-        destination.unlink(missing_ok=True)
+        if character:
+            # The URL may point to a new revision with the same filename.
+            partial = destination.with_suffix(f".{digest or 'fresh'}.part")
+            if not digest:
+                partial.unlink(missing_ok=True)
+        else:
+            destination.unlink(missing_ok=True)
         if check_file(partial, digest):
             partial.replace(destination)
             log(f"Recovered verified {destination.name}")
             return
 
         command = [
-            "curl", "--disable", "--fail", "--location", "--silent", "--show-error",
+            "curl", "--disable", "--globoff", "--fail", "--location", "--silent", "--show-error",
             "--proto", "=https", "--proto-redir", "=https", "--connect-timeout", "20",
             "--speed-time", "30", "--speed-limit", "16384", "--max-time", str(transfer_limit),
             "--retry", "2", "--retry-connrefused", "--retry-max-time", str(transfer_limit),
@@ -108,13 +138,15 @@ def install(asset, model_root, token, transfer_limit, mirror="", hf_token="", st
         log(f"Downloading {destination.name}")
         ranged = False
         category = asset["destination"].split("/", 1)[0]
-        if streams > 1 and not partial.exists() and category in {"diffusion_models", "text_encoders", "vae"}:
+        if streams > 1 and not partial.exists() and category in {"loras", "diffusion_models", "text_encoders", "vae"}:
             from range_download import download
             alternate = None
             base = os.environ.get("HF_RANGE_MIRROR_BASE", "").rstrip("/")
-            if base.startswith("https://") and digest and url.startswith("https://huggingface.co/"):
+            if not character and base.startswith("https://") and digest and url.startswith("https://huggingface.co/"):
                 alternate = f"{base}/{asset['destination']}"
-            minimum = (64 if category == "vae" else 256) * 1024**2
+            minimum = 2 if character else (64 if category in {"vae", "loras"} else 256) * 1024**2
+            if category == "loras":
+                streams = 2
             ranged = download(url, auth, partial, digest, streams, transfer_limit, log,
                               minimum=minimum, alternate_url=alternate)
         status = 0
@@ -164,8 +196,11 @@ def main():
     (model_root / "loras" / "character").mkdir(parents=True, exist_ok=True)
     manifest = json.loads(Path("/usr/local/share/runpod/assets.json").read_text())
     failures = []
-    with ThreadPoolExecutor(max_workers=workers) as pool:
+    character = character_asset(os.environ)
+    with ThreadPoolExecutor(max_workers=workers + int(character is not None)) as pool:
         futures = [pool.submit(install, asset, model_root, token, timeout, mirror, hf_token, streams) for asset in manifest["downloads"]]
+        if character:
+            futures.append(pool.submit(install, character, model_root, token, timeout, "", hf_token, 2))
         for future in as_completed(futures):
             try:
                 future.result()
@@ -174,7 +209,7 @@ def main():
                 failures.append(error)
     if failures:
         raise SystemExit(f"{len(failures)} model download(s) failed. Review the messages above.")
-    log("All nine configured model files passed integrity checks.")
+    log(f"All {len(futures)} configured model files passed integrity checks.")
 
 
 if __name__ == "__main__":
